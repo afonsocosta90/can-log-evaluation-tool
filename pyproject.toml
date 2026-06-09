@@ -1,0 +1,45 @@
+[tool.poetry]
+name = "can-eval"
+version = "0.1.0"
+description = "CAN-log test-evaluation tool for thermal-management testing: decode a CAN log against a DBC, plot signals, and evaluate against a test spec."
+authors = ["Afonso Costa <afonsocosta90@gmail.com>"]
+readme = "README.md"
+packages = [{ include = "can_eval", from = "src" }]
+
+[tool.poetry.dependencies]
+python = ">=3.11,<4.0"
+python-can = "^4.6"
+cantools = "^41.4"
+numpy = "^2.0"
+plotly = "^6.0"
+asammdf = "^8.0"        # required by python-can to read .mf4 logs
+pyyaml = "^6.0"
+streamlit = "^1.40"     # configuration UI
+pandas = ">=2.2"        # backs the UI's editable grouping table
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^8.0"
+ruff = "^0.6"
+mypy = "^1.11"
+types-pyyaml = "^6.0"
+
+[tool.poetry.scripts]
+can-eval = "can_eval.cli:main"
+can-eval-ui = "can_eval.ui_launch:main"
+
+[tool.mypy]
+python_version = "3.11"
+packages = ["can_eval"]
+ignore_missing_imports = true
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[build-system]
+requires = ["poetry-core>=1.8"]
+build-backend = "poetry.core.masonry.api"

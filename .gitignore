@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+*.egg-info/
+
+# Virtual envs
+.venv/
+venv/
+
+# Generated outputs / sample artifacts
+*.html
+sample.blf
+test_data/
+report.json

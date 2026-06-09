@@ -1,0 +1,43 @@
+# Example test spec for the CAN-log evaluation tool.
+#
+# This is the target format for `can_eval.spec.load_spec` (which YOU implement).
+# It names the signals to watch and, per signal, a list of pass/fail checks.
+#
+# NOTE: signal names must match the decoded series keys. If a signal name occurs in
+# more than one DBC message, the decoder qualifies it as "<Message>.<Signal>".
+
+name: "Thermal management — basic limits"
+
+signals:
+  - signal: DC1_Temp
+    checks:
+      # Absolute threshold: must never exceed 90 degC.
+      - type: threshold
+        direction: max
+        bound: 90.0
+        inclusive: true
+
+      # Rate of change must stay gentle (<= 5 degC per second).
+      - type: rate_of_change
+        max_per_second: 5.0
+
+  - signal: DIAG_OutsideTemperature
+    checks:
+      # Valid range for the whole run.
+      - type: range
+        low: -40.0
+        high: 85.0
+
+  - signal: DC1_Temp
+    checks:
+      # Time-in-state: must reach 45 degC within 120 seconds of start.
+      - type: time_in_state
+        predicate: ">="
+        value: 45.0
+        within_seconds: 120.0
+
+      # Time-in-state: must then stay at/under 90 degC for at least 30 s continuously.
+      - type: time_in_state
+        predicate: "<="
+        value: 90.0
+        for_at_least_seconds: 30.0
