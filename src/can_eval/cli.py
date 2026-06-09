@@ -20,6 +20,7 @@ import cantools
 from cantools.database import Database
 
 from can_eval.decode import decode_log, list_signals
+from can_eval.models import DecodedLog
 from can_eval.plotting import plot_signals
 from can_eval.reader import read_can_log
 
@@ -76,24 +77,27 @@ def _run_config(config_path: Path, plot: Path | None, report: Path | None) -> in
     print(f"Wrote plot: {out}")
 
     if config.run_tests and config.spec_path is not None:
-        try:
-            _evaluate_and_report(result.decoded, config.spec_path, report)
-        except NotImplementedError as exc:
-            print(f"Test-case analysis skipped — not implemented yet: {exc}")
+        _evaluate_and_report(result.decoded, config.spec_path, report)
     return 0
 
 
-def _evaluate_and_report(decoded, spec_path: Path, report: Path | None) -> None:  # type: ignore[no-untyped-def]
+def _evaluate_and_report(decoded: DecodedLog, spec_path: Path, report: Path | None) -> None:
     from can_eval.evaluate import evaluate
     from can_eval.report import write_report
     from can_eval.spec import load_spec
 
     spec = load_spec(spec_path)
     result = evaluate(decoded, spec)
-    print(f"Evaluation '{result.spec_name}': {'PASS' if result.passed else 'FAIL'}")
+    failed = result.failed_checks
+    print(
+        f"Evaluation '{result.spec_name}': {'PASS' if result.passed else 'FAIL'} "
+        f"({len(result.checks) - len(failed)}/{len(result.checks)} checks passed)"
+    )
+    for check in failed:
+        print(f"  FAIL [{check.check_kind}] {check.signal}: {check.detail}")
     if report is not None:
-        write_report(result, decoded, spec, report)
-        print(f"Wrote report: {report}")
+        out = write_report(result, decoded, spec, report)
+        print(f"Wrote report: {out}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -124,10 +128,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Wrote plot: {out}")
 
     if args.spec:
-        try:
-            _evaluate_and_report(decoded, args.spec, args.report)
-        except NotImplementedError as exc:
-            print(f"Test-case analysis skipped — not implemented yet: {exc}")
+        _evaluate_and_report(decoded, args.spec, args.report)
 
     return 0
 

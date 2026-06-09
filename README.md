@@ -1,27 +1,26 @@
 # CAN-log test-evaluation tool
 
-Decode a CAN log against a DBC, plot the thermal signals interactively, and (once the
-evaluation logic is implemented) check them against a YAML test spec and emit a JSON report.
+Decode a CAN log against a DBC, plot the thermal signals interactively, check them against a
+YAML test spec, and emit a JSON pass/fail report.
 
 Built for thermal-management testing: ingest a `.blf` / `.asc` / `.mf4` log + a DBC, decode
 the named signals, group them into interactive plots, and evaluate them against per-signal
-pass/fail criteria.
+pass/fail criteria (thresholds, valid ranges, rate-of-change limits, time-in-state).
 
 ## Pipeline
 
 ```
-read_can_log         (reader.py)   ->  raw CAN frames            [implemented]
-decode_log           (decode.py)   ->  named signal time-series  [implemented]
-build_grouped_figure (plotting.py) ->  grouped Plotly figure     [implemented]
-run_analysis         (pipeline.py) ->  decode + figure (+ eval)  [implemented]
+read_can_log         (reader.py)   ->  raw CAN frames
+decode_log           (decode.py)   ->  named signal time-series
+build_grouped_figure (plotting.py) ->  grouped Plotly figure
+run_analysis         (pipeline.py) ->  decode + figure (+ evaluation)
 
-load_spec            (spec.py)     ->  parsed test spec          [STUB — your logic]
-evaluate             (evaluate.py) ->  pass/fail result          [STUB — your logic]
-write_report         (report.py)   ->  JSON report               [STUB — your logic]
+load_spec            (spec.py)     ->  parsed YAML test spec
+evaluate             (evaluate.py) ->  pass/fail result
+write_report         (report.py)   ->  JSON report
 ```
 
-The `read -> decode -> plot` path runs today. The spec / evaluation / report modules are
-typed stubs that raise `NotImplementedError("TODO: ...")` — that's the logic you're writing.
+Every stage is implemented and tested. The whole flow runs from either the UI or the CLI.
 
 ## Requirements
 
@@ -72,8 +71,8 @@ In the UI you:
    same graph, and within a group signals with different units are drawn as **stacked
    sub-charts per unit** so every unit keeps its own scale,
 4. **upload a CAN log file** (`.blf` / `.asc` / `.mf4`),
-5. optionally toggle **Run pass/fail test-case analysis** (shows a stub notice until you
-   implement the evaluation logic),
+5. optionally toggle **Run pass/fail test-case analysis** and point at a YAML spec — the
+   verdict and a per-check table are shown, and a `*.report.json` is written,
 6. **Run analysis** to see the interactive plot inline + write `out.html`, or **Save config**
    to a YAML you can re-run headlessly.
 
@@ -103,45 +102,75 @@ poetry run can-eval --config analysis_config.yaml --plot out.html
 
 Supported log formats: `.blf`, `.asc`, `.mf4` (`.mf4` uses `asammdf`).
 
-Once you implement the evaluation logic, add a spec and report:
+Evaluate a log against a test spec and write a JSON report:
 
 ```bash
 poetry run can-eval --log log.blf --dbc dbc/...dbc --spec examples/spec.example.yaml \
     --plot out.html --report report.json
 ```
 
+This prints a `PASS`/`FAIL` summary (with the offending detail for each failed check) and
+writes a report like:
+
+```json
+{
+  "spec": "Thermal management — basic limits",
+  "passed": false,
+  "summary": {"checks_total": 5, "checks_failed": 1},
+  "log": {"signals_decoded": 13, "duration_s": 19.9},
+  "checks": [
+    {"signal": "DC1_Temp", "check_kind": "threshold", "passed": false,
+     "detail": "3/200 samples violate <= 90.0 degC; worst 94 degC at t=153.200s"}
+  ]
+}
+```
+
+## Test spec
+
+A spec (see `examples/spec.example.yaml`) names signals and per-signal checks. Supported
+check `type`s:
+
+- `threshold` — stay on one side of a bound (`direction: max|min`, `bound`, `inclusive`)
+- `range` — stay within `[low, high]`
+- `rate_of_change` — `|d(value)/d(time)|` never exceeds `max_per_second`
+- `time_in_state` — a `predicate` (`<`, `<=`, `>`, `>=`, `==`, `!=`) vs `value`, optionally
+  with `within_seconds` ("reach the state within N s") and/or `for_at_least_seconds`
+  ("hold the state continuously for N s")
+
+```yaml
+name: "Thermal management — basic limits"
+signals:
+  - signal: DC1_Temp
+    checks:
+      - type: threshold
+        direction: max
+        bound: 90.0
+      - type: time_in_state
+        predicate: ">="
+        value: 45.0
+        within_seconds: 120.0
+```
+
 ## Project layout
 
 ```
 src/can_eval/
-  reader.py     read .blf/.asc/.mf4 into raw CAN frames           [implemented]
-  decode.py     decode frames vs DBC; list_signals() catalogue    [implemented]
-  models.py     SignalSeries / DecodedLog data types              [implemented]
-  plotting.py   plot_signals (overlaid) + build_grouped_figure    [implemented]
-  config.py     AnalysisConfig + YAML save/load                   [implemented]
-  pipeline.py   run_analysis(): decode + figure (+ eval)          [implemented]
-  app.py        Streamlit configuration UI                        [implemented]
-  ui_launch.py  `can-eval-ui` launcher                            [implemented]
-  cli.py        `can-eval` command line                           [implemented]
-  spec.py       parse YAML test spec                              [STUB — your logic]
-  evaluate.py   threshold/range/rate/time-in-state checks         [STUB — your logic]
-  report.py     write JSON report                                 [STUB — your logic]
+  reader.py     read .blf/.asc/.mf4 into raw CAN frames
+  decode.py     decode frames vs DBC; list_signals() catalogue
+  models.py     SignalSeries / DecodedLog data types
+  plotting.py   plot_signals (overlaid) + build_grouped_figure
+  config.py     AnalysisConfig + YAML save/load
+  spec.py       parse YAML test spec into TestSpec dataclasses
+  evaluate.py   threshold / range / rate-of-change / time-in-state checks
+  report.py     write JSON pass/fail report
+  pipeline.py   run_analysis(): decode + figure + evaluation
+  app.py        Streamlit configuration UI
+  ui_launch.py  `can-eval-ui` launcher
+  cli.py        `can-eval` command line
 dbc/            the DBC database
 examples/       spec.example.yaml, make_sample_log.py
 tests/          synthetic-log fixtures + unit tests
 ```
-
-## What you implement
-
-- `src/can_eval/spec.py` — parse the YAML spec (see `examples/spec.example.yaml`) into the
-  provided `TestSpec` dataclasses.
-- `src/can_eval/evaluate.py` — the per-check logic (threshold / range / rate-of-change /
-  time-in-state) and aggregation into an `EvaluationResult`.
-- `src/can_eval/report.py` — serialize the result to JSON.
-
-The dataclass shapes are provided as a typed contract; reshape them as your design evolves.
-The UI and CLI build the plot first and call evaluation separately, so an unimplemented stub
-shows a friendly notice instead of blocking the plot.
 
 ## Development
 

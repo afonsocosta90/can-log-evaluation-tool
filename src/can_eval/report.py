@@ -1,10 +1,8 @@
-"""JSON report writer.
-
-STUB MODULE — part of the work you are implementing yourself.
-"""
+"""JSON report writer."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from can_eval.evaluate import EvaluationResult
@@ -17,31 +15,61 @@ def write_report(
     decoded: DecodedLog,
     spec: TestSpec,
     path: str | Path,
-) -> None:
+) -> Path:
     """Serialize an evaluation result to a JSON report file.
 
-    STUB — implement this. Suggested JSON shape::
+    The report captures the overall verdict, a pass/fail summary, a little log metadata, and
+    the per-check breakdown. Shape::
 
         {
           "spec": "<spec name>",
           "passed": true,
           "summary": {"checks_total": N, "checks_failed": M},
+          "log": {"signals_decoded": K, "duration_s": T},
           "checks": [
             {"signal": "...", "check_kind": "threshold", "passed": false, "detail": "..."}
           ]
         }
 
-    You may also want to include log metadata (signals present, duration) from ``decoded``.
-
     Args:
         result: The aggregated evaluation outcome.
-        decoded: The decoded signals (for optional metadata in the report).
-        spec: The test spec that was evaluated.
+        decoded: The decoded signals (used for log metadata).
+        spec: The test spec that was evaluated (unused fields reserved for future metadata).
         path: Destination ``.json`` path.
 
-    Raises:
-        NotImplementedError: Always, until implemented.
+    Returns:
+        The path written to.
     """
-    raise NotImplementedError(
-        "TODO: serialize `result` (and optional metadata from `decoded`/`spec`) to JSON at `path`."
-    )
+    data = {
+        "spec": result.spec_name,
+        "passed": result.passed,
+        "summary": {
+            "checks_total": len(result.checks),
+            "checks_failed": len(result.failed_checks),
+        },
+        "log": {
+            "signals_decoded": len(decoded),
+            "duration_s": _log_duration_s(decoded),
+        },
+        "checks": [
+            {
+                "signal": c.signal,
+                "check_kind": c.check_kind,
+                "passed": c.passed,
+                "detail": c.detail,
+            }
+            for c in result.checks
+        ],
+    }
+
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=2)
+    return path
+
+
+def _log_duration_s(decoded: DecodedLog) -> float:
+    """Wall-clock span of the log in seconds (max last-timestamp across all signals)."""
+    last = [float(s.times[-1]) for s in decoded.values() if s.times.size]
+    return max(last) if last else 0.0

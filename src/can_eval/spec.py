@@ -1,20 +1,18 @@
 """Test-spec model and loader.
 
-STUB MODULE — this is part of the evaluation logic you are implementing yourself.
-
-The dataclasses below define the *shape* of a test spec (a typed contract you can build
-against); feel free to reshape them as your evaluation design firms up. The behaviour
-(:func:`load_spec`) is left as a ``NotImplementedError`` for you to fill in.
-
 A test spec is authored in YAML (see ``examples/spec.example.yaml``). It names the signals
-to watch and, per signal, a list of pass/fail checks.
+to watch and, per signal, a list of pass/fail checks. Each check carries a ``type``
+discriminator (``threshold`` / ``range`` / ``rate_of_change`` / ``time_in_state``) that
+selects which dataclass it is parsed into.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal, Union
+from typing import Any, Literal, Union
+
+import yaml
 
 
 @dataclass
@@ -91,27 +89,81 @@ class SignalCriteria:
 class TestSpec:
     """A complete test spec: a name plus per-signal criteria."""
 
+    __test__ = False  # tells pytest this 'Test*' class is not a test case
+
     name: str
     signals: list[SignalCriteria] = field(default_factory=list)
+
+
+class SpecError(ValueError):
+    """Raised when a test-spec file is malformed."""
 
 
 def load_spec(path: str | Path) -> TestSpec:
     """Parse a YAML test-spec file into a :class:`TestSpec`.
 
-    STUB — implement this. Suggested approach: ``yaml.safe_load`` the file, then build the
-    dataclasses above, dispatching each check entry to the right ``*Check`` type by a
-    ``type:`` field (or by which keys are present).
-
     Args:
-        path: Path to the YAML spec file.
+        path: Path to the YAML spec file (see ``examples/spec.example.yaml``).
 
     Returns:
         The parsed :class:`TestSpec`.
 
     Raises:
-        NotImplementedError: Always, until implemented.
+        SpecError: If the file is not a mapping, a signal entry is missing its ``signal``
+            key, or a check has an unknown/incomplete ``type``.
     """
-    raise NotImplementedError(
-        "TODO: parse the YAML test spec at `path` into a TestSpec (see "
-        "examples/spec.example.yaml for the target format)."
+    with Path(path).open(encoding="utf-8") as fh:
+        data = yaml.safe_load(fh)
+
+    if not isinstance(data, dict):
+        raise SpecError(f"Spec file must be a YAML mapping, got {type(data).__name__}.")
+
+    name = str(data.get("name", "unnamed"))
+    signals: list[SignalCriteria] = []
+    for entry in data.get("signals", []) or []:
+        if "signal" not in entry:
+            raise SpecError(f"Each signal entry needs a 'signal' key: {entry!r}")
+        checks = [_parse_check(c) for c in (entry.get("checks") or [])]
+        signals.append(SignalCriteria(signal=str(entry["signal"]), checks=checks))
+
+    return TestSpec(name=name, signals=signals)
+
+
+def _parse_check(raw: dict[str, Any]) -> Check:
+    """Build the right ``*Check`` dataclass from a raw YAML check entry by its ``type``."""
+    try:
+        kind = raw["type"]
+    except (KeyError, TypeError) as exc:
+        raise SpecError(f"Check is missing a 'type': {raw!r}") from exc
+
+    try:
+        if kind == "threshold":
+            return ThresholdCheck(
+                bound=float(raw["bound"]),
+                direction=raw["direction"],
+                inclusive=bool(raw.get("inclusive", True)),
+            )
+        if kind == "range":
+            return RangeCheck(
+                low=float(raw["low"]),
+                high=float(raw["high"]),
+                inclusive=bool(raw.get("inclusive", True)),
+            )
+        if kind == "rate_of_change":
+            return RateOfChangeCheck(max_per_second=float(raw["max_per_second"]))
+        if kind == "time_in_state":
+            within = raw.get("within_seconds")
+            hold = raw.get("for_at_least_seconds")
+            return TimeInStateCheck(
+                predicate=raw["predicate"],
+                value=float(raw["value"]),
+                within_seconds=None if within is None else float(within),
+                for_at_least_seconds=None if hold is None else float(hold),
+            )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise SpecError(f"Malformed {kind!r} check {raw!r}: {exc}") from exc
+
+    raise SpecError(
+        f"Unknown check type {kind!r}; expected one of "
+        "threshold / range / rate_of_change / time_in_state."
     )

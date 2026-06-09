@@ -44,6 +44,33 @@ def test_config_cli_runs(
     assert out_html.exists()
 
 
+def test_cli_spec_and_report(
+    synthetic_blf: tuple[Path, dict[str, float]],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import json
+
+    path, expected = synthetic_blf
+    signal = next(iter(expected))  # a signal that is present in the decoded log
+    spec_yaml = tmp_path / "spec.yaml"
+    spec_yaml.write_text(
+        f"name: cli-test\nsignals:\n  - signal: {signal}\n    checks:\n"
+        "      - type: threshold\n        direction: max\n        bound: 1000000\n",
+        encoding="utf-8",
+    )
+    report = tmp_path / "report.json"
+
+    rc = main(
+        ["--log", str(path), "--dbc", str(DBC_PATH), "--spec", str(spec_yaml), "--report", str(report)]
+    )
+    assert rc == 0
+    assert "PASS" in capsys.readouterr().out
+    data = json.loads(report.read_text(encoding="utf-8"))
+    assert data["spec"] == "cli-test"
+    assert data["passed"] is True
+
+
 def test_app_imports_without_side_effects() -> None:
     # Importing the module must not execute the Streamlit UI (render() is guarded by
     # __name__ == "__main__"), so this import should be clean.

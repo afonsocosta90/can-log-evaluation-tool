@@ -207,19 +207,41 @@ def render() -> None:
         if run_tests:
             try:
                 from can_eval.evaluate import evaluate
+                from can_eval.report import write_report
                 from can_eval.spec import load_spec
 
                 spec = load_spec(config.spec_path)  # type: ignore[arg-type]
                 eval_result = evaluate(result.decoded, spec)
-                verdict = "PASS" if getattr(eval_result, "passed", False) else "FAIL"
-                st.subheader(f"Test-case result: {verdict}")
-            except NotImplementedError:
-                st.warning(
-                    "Test-case evaluation isn't implemented yet — the spec/evaluate/report "
-                    "modules are stubs for you to fill in."
-                )
             except Exception as exc:  # noqa: BLE001
                 st.error(f"Evaluation failed: {exc}")
+            else:
+                st.subheader(f"Test-case result: {eval_result.spec_name}")
+                n_pass = len(eval_result.checks) - len(eval_result.failed_checks)
+                if eval_result.passed:
+                    st.success(f"PASS — {n_pass}/{len(eval_result.checks)} checks passed.")
+                else:
+                    st.error(
+                        f"FAIL — {n_pass}/{len(eval_result.checks)} checks passed, "
+                        f"{len(eval_result.failed_checks)} failed."
+                    )
+                st.dataframe(
+                    pd.DataFrame(
+                        [
+                            {
+                                "signal": c.signal,
+                                "check": c.check_kind,
+                                "result": "PASS" if c.passed else "FAIL",
+                                "detail": c.detail,
+                            }
+                            for c in eval_result.checks
+                        ]
+                    ),
+                    hide_index=True,
+                    use_container_width=True,
+                )
+                report_path = Path(out_html).with_suffix(".report.json")
+                write_report(eval_result, result.decoded, spec, report_path)
+                st.caption(f"Saved JSON report to {report_path}")
 
 
 if __name__ == "__main__":
